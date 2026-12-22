@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Boîte à sons</title>
+<meta name="theme-color" content="#15171c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Sons">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Boîte à sons</h1>
+  <button type="button" id="edit" class="tool" aria-pressed="false" hidden>Modifier</button>
+  <label class="tool primary">Ajouter
+    <input type="file" id="picker" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.oga,.opus,.flac,.webm,.zip,application/zip" multiple hidden>
+  </label>
+</header>
+<p id="status" role="status"></p>
+<main id="sounds"></main>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,33 @@
+# Boîte à sons
+
+PWA statique, hébergée sur GitHub Pages : un bouton par son. On ajoute les sons depuis la
+page (bouton « Ajouter » ou glisser-déposer), un fichier audio à la fois ou un zip qui en
+contient plusieurs. Les sons sont stockés sur l'appareil (IndexedDB) et fonctionnent hors
+ligne. Rien n'est envoyé sur un serveur : chaque appareil a sa propre boîte.
+
+Un son qui porte le même nom qu'un son existant le remplace. « Modifier » permet de
+supprimer des sons.
+
+Formats : mp3, m4a, aac, wav, ogg, oga, opus, flac, webm. Dans un zip, les dossiers sont
+parcourus et les autres fichiers ignorés.
+
+## Mise en place
+
+Dans le dépôt GitHub : Settings > Pages > Source : « GitHub Actions », puis pousser sur
+`main`.
+
+## En local
+
+    python3 -m http.server -d web 8000
+
+## Fabriquer des sons : `extrait`
+
+Outil en ligne de commande, indépendant de l'application : il télécharge l'audio et les
+sous-titres d'une vidéo, puis découpe en mp3 chaque passage correspondant à une expression
+régulière (casse et accents ignorés). Il faut Go, `yt-dlp` et `ffmpeg`.
+
+    go run ./cmd/extrait URL                           # affiche le texte horodaté
+    go run ./cmd/extrait -n URL "ne jurez pas"         # montre les passages sans découper
+    go run ./cmd/extrait -o samples URL "ne jurez pas"
+
+Autres options : `-lang`, `-avant`, `-apres` (secondes ajoutées), `-yt-dlp`.

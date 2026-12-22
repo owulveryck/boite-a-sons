@@ -1,0 +1,202 @@
+// Extrait : télécharge l'audio et les sous-titres d'une vidéo, puis découpe en mp3
+// chaque passage dont le texte correspond à une expression régulière.
+package main
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+func main() {
+	log.SetFlags(0)
+	out := flag.String("o", ".", "dossier de sortie")
+	lang := flag.String("lang", "fr", "langue des sous-titres")
+	before := flag.Float64("avant", 0, "secondes à ajouter au début de chaque extrait")
+	after := flag.Float64("apres", 0, "secondes à ajouter à la fin de chaque extrait")
+	dry := flag.Bool("n", false, "affiche les passages trouvés sans les découper")
+	ytdlp := flag.String("yt-dlp", "yt-dlp", "commande yt-dlp à utiliser")
+	flag.Usage = func() {
+		fmt.Fprintln(flag.CommandLine.Output(), "usage : extrait [options] URL [REGEXP]\nSans REGEXP, affiche le texte horodaté.")
+		flag.PrintDefaults()
+	}
+	flag.Parse()
+	if flag.NArg() < 1 || flag.NArg() > 2 {
+		flag.Usage()
+		os.Exit(2)
+	}
+	var re *regexp.Regexp
+	if flag.NArg() == 2 {
+		var err error
+		if re, err = compile(flag.Arg(1)); err != nil {
+			log.Fatal(err)
+		}
+	}
+
+	audio, subs, err := download(*ytdlp, flag.Arg(0), *lang)
+	if err != nil {
+		log.Fatal(err)
+	}
+	data, err := os.ReadFile(subs)
+	if err != nil {
+		log.Fatal(err)
+	}
+	words, err := parseSubs(data)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if re == nil {
+		printText(words)
+		return
+	}
+	clips := find(words, re)
+	if len(clips) == 0 {
+		log.Fatal("aucun passage trouvé ; relancez sans expression régulière pour voir le texte")
+	}
+	silences, err := detectSilences(audio)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := os.MkdirAll(*out, 0o755); err != nil {
+		log.Fatal(err)
+	}
+	for _, c := range clips {
+		c = snap(c, silences)
+		c.start = max(0, c.start-*before)
+		c.end += *after
+		if c.end <= c.start {
+			log.Fatalf("extrait vide à %.1f s : vérifiez -avant et -apres", c.start)
+		}
+		name := filepath.Join(*out, fmt.Sprintf("%s-%.1fs.mp3", slug(c.text), c.start))
+		fmt.Printf("%7.2f → %7.2f  %s\n", c.start, c.end, c.text)
+		if *dry {
+			continue
+		}
+		if err := cut(audio, name, c); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println("                    ", name)
+	}
+}
+
+// download renvoie les chemins de l'audio et des sous-titres, gardés en cache.
+func download(ytdlp, url, lang string) (audio, subs string, err error) {
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return "", "", err
+	}
+	dir := filepath.Join(cache, "boite-a-sons", fmt.Sprintf("%x", sha256.Sum256([]byte(url)))[:16])
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", "", err
+	}
+	run := func(args ...string) error {
+		args = append(args, "--no-playlist", "-o", filepath.Join(dir, "audio.%(ext)s"), "--", url)
+		cmd := exec.Command(ytdlp, args...)
+		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+		return cmd.Run()
+	}
+
+	// La piste « -orig » est la transcription automatique, horodatée mot par mot ;
+	// à défaut, on prend les sous-titres de la langue demandée.
+	for _, l := range []string{lang + "-orig", lang} {
+		path := filepath.Join(dir, "audio."+l+".json3")
+		if !nonEmpty(path) {
+			err = run("--skip-download", "--ignore-no-formats-error", "--write-subs", "--write-auto-subs", "--sub-langs", l, "--sub-format", "json3")
+			if errors.Is(err, exec.ErrNotFound) {
+				return "", "", err
+			}
+		}
+		if nonEmpty(path) {
+			subs = path
+			break
+		}
+	}
+	if subs == "" {
+		return "", "", fmt.Errorf("pas de sous-titres « %s » récupérés : la vidéo n'en a pas, ou yt-dlp est trop ancien (pipx install \"yt-dlp[default]\", puis -yt-dlp ~/.local/bin/yt-dlp)", lang)
+	}
+
+	if audio = findAudio(dir); audio == "" {
+		if err := run("-f", "bestaudio/best"); err != nil {
+			return "", "", fmt.Errorf("téléchargement de l'audio : %w", err)
+		}
+		if audio = findAudio(dir); audio == "" {
+			return "", "", errors.New("yt-dlp n'a produit aucun fichier audio")
+		}
+	}
+	return audio, subs, nil
+}
+
+func nonEmpty(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Size() > 0
+}
+
+func findAudio(dir string) string {
+	files, _ := filepath.Glob(filepath.Join(dir, "audio.*"))
+	for _, f := range files {
+		switch filepath.Ext(f) {
+		case ".json3", ".part", ".ytdl":
+		default:
+			return f
+		}
+	}
+	return ""
+}
+
+var silenceLine = regexp.MustCompile(`silence_(start|end): (-?[\d.]+)`)
+
+func detectSilences(audio string) ([]span, error) {
+	var stderr bytes.Buffer
+	cmd := exec.Command("ffmpeg", "-hide_banner", "-nostdin", "-nostats", "-i", audio, "-vn", "-af", "silencedetect=n=-35dB:d=0.2", "-f", "null", "-")
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("ffmpeg : %w\n%s", err, stderr.String())
+	}
+	var silences []span
+	var start float64
+	for _, m := range silenceLine.FindAllStringSubmatch(stderr.String(), -1) {
+		t, err := strconv.ParseFloat(m[2], 64)
+		if err != nil {
+			return nil, err
+		}
+		if m[1] == "start" {
+			start = t
+		} else {
+			silences = append(silences, span{start, t})
+		}
+	}
+	return silences, nil
+}
+
+func cut(audio, name string, c clip) error {
+	const fade = 0.03 // évite les clics aux coupures
+	d := c.end - c.start
+	filter := fmt.Sprintf("afade=t=in:d=%g,afade=t=out:st=%.3f:d=%g", fade, max(0, d-fade), fade)
+	cmd := exec.Command("ffmpeg", "-y", "-nostdin", "-loglevel", "error",
+		"-ss", fmt.Sprintf("%.3f", c.start), "-t", fmt.Sprintf("%.3f", d), "-i", audio,
+		"-vn", "-af", filter, "-ac", "2", "-q:a", "0", "file:"+name)
+	cmd.Stderr = os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("découpe de %s : %w", name, err)
+	}
+	return nil
+}
+
+func printText(words []word) {
+	for i := 0; i < len(words); i += 10 {
+		var line []string
+		for _, w := range words[i:min(i+10, len(words))] {
+			line = append(line, w.text)
+		}
+		fmt.Printf("%7.2f  %s\n", words[i].start, strings.Join(line, " "))
+	}
+}
