@@ -1,5 +1,5 @@
 // Met l'application en cache pour l'usage hors ligne. Les sons sont dans IndexedDB.
-const CACHE = 'app-v2';
+const CACHE = 'app-v3';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
@@ -18,7 +18,7 @@ self.addEventListener('fetch', (e) => {
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
     try {
-      const res = await fetch(e.request);
+      const res = await fetch(e.request, { cache: 'no-cache' });
       if (res.ok) await cache.put(e.request, res.clone());
       return res;
     } catch (err) {
