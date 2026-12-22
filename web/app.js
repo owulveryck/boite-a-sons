@@ -191,6 +191,11 @@ function soundButton(sound, index) {
       audio.onended = audio.onpause = () => button.classList.remove('playing');
       players.push(audio);
     }
+    if (!audio.paused) {
+      audio.pause();
+      audio.currentTime = 0;
+      return;
+    }
     audio.currentTime = 0;
     audio.play().catch((err) => {
       if (err.name !== 'AbortError') setStatus(`Impossible de lire « ${label(sound.name)} » sur cet appareil.`);
