@@ -29,5 +29,9 @@ régulière (casse et accents ignorés). Il faut Go, `yt-dlp` et `ffmpeg`.
     go run ./cmd/extrait URL                           # affiche le texte horodaté
     go run ./cmd/extrait -n URL "ne jurez pas"         # montre les passages sans découper
     go run ./cmd/extrait -o samples URL "ne jurez pas"
+    go run ./cmd/extrait -o samples -nom jurez -t 12.5-15 URL   # par horaires, sans sous-titres
+
+La première commande télécharge l'audio et les sous-titres dans le cache utilisateur
+(`~/.cache/boite-a-sons` sous Linux) ; les suivantes découpent à partir de ces fichiers.
 
 Autres options : `-lang`, `-avant`, `-apres` (secondes ajoutées), `-yt-dlp`.

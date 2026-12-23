@@ -1,5 +1,6 @@
 // Extrait : télécharge l'audio et les sous-titres d'une vidéo, puis découpe en mp3
-// chaque passage dont le texte correspond à une expression régulière.
+// chaque passage dont le texte correspond à une expression régulière. Les fichiers
+// téléchargés restent en cache : on lit d'abord le texte, puis on découpe hors ligne.
 package main
 
 import (
@@ -24,6 +25,8 @@ func main() {
 	before := flag.Float64("avant", 0, "secondes à ajouter au début de chaque extrait")
 	after := flag.Float64("apres", 0, "secondes à ajouter à la fin de chaque extrait")
 	dry := flag.Bool("n", false, "affiche les passages trouvés sans les découper")
+	at := flag.String("t", "", "découpe DÉBUT-FIN (en secondes), sans passer par les sous-titres")
+	title := flag.String("nom", "", "nom du fichier mp3, sans extension (un seul passage attendu)")
 	ytdlp := flag.String("yt-dlp", "yt-dlp", "commande yt-dlp à utiliser")
 	flag.Usage = func() {
 		fmt.Fprintln(flag.CommandLine.Output(), "usage : extrait [options] URL [REGEXP]\nSans REGEXP, affiche le texte horodaté.")
@@ -40,6 +43,22 @@ func main() {
 		if re, err = compile(flag.Arg(1)); err != nil {
 			log.Fatal(err)
 		}
+	}
+
+	if *at != "" {
+		if re != nil {
+			log.Fatal("-t et REGEXP s'excluent")
+		}
+		s, err := parseSpan(*at)
+		if err != nil {
+			log.Fatal(err)
+		}
+		audio, _, err := download(*ytdlp, flag.Arg(0), "")
+		if err != nil {
+			log.Fatal(err)
+		}
+		save(audio, *out, *title, clip{span: s}, *dry)
+		return
 	}
 
 	audio, subs, err := download(*ytdlp, flag.Arg(0), *lang)
@@ -62,11 +81,14 @@ func main() {
 	if len(clips) == 0 {
 		log.Fatal("aucun passage trouvé ; relancez sans expression régulière pour voir le texte")
 	}
+	if *title != "" && len(clips) > 1 {
+		for _, c := range clips {
+			log.Printf("%7.2f → %7.2f  %s", c.start, c.end, c.text)
+		}
+		log.Fatal("-nom : plusieurs passages trouvés, précisez l'expression régulière")
+	}
 	silences, err := detectSilences(audio)
 	if err != nil {
-		log.Fatal(err)
-	}
-	if err := os.MkdirAll(*out, 0o755); err != nil {
 		log.Fatal(err)
 	}
 	for _, c := range clips {
@@ -76,19 +98,31 @@ func main() {
 		if c.end <= c.start {
 			log.Fatalf("extrait vide à %.1f s : vérifiez -avant et -apres", c.start)
 		}
-		name := filepath.Join(*out, fmt.Sprintf("%s-%.1fs.mp3", slug(c.text), c.start))
-		fmt.Printf("%7.2f → %7.2f  %s\n", c.start, c.end, c.text)
-		if *dry {
-			continue
-		}
-		if err := cut(audio, name, c); err != nil {
-			log.Fatal(err)
-		}
-		fmt.Println("                    ", name)
+		save(audio, *out, *title, c, *dry)
 	}
 }
 
+// save découpe le passage dans le dossier out, ou l'affiche seulement si dry.
+func save(audio, out, title string, c clip, dry bool) {
+	if title == "" {
+		title = fmt.Sprintf("%s-%.1fs", slug(c.text), c.start)
+	}
+	name := filepath.Join(out, title+".mp3")
+	fmt.Printf("%7.2f → %7.2f  %s\n", c.start, c.end, c.text)
+	if dry {
+		return
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		log.Fatal(err)
+	}
+	if err := cut(audio, name, c); err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("                    ", name)
+}
+
 // download renvoie les chemins de l'audio et des sous-titres, gardés en cache.
+// Sans langue, seul l'audio est téléchargé.
 func download(ytdlp, url, lang string) (audio, subs string, err error) {
 	cache, err := os.UserCacheDir()
 	if err != nil {
@@ -107,7 +141,18 @@ func download(ytdlp, url, lang string) (audio, subs string, err error) {
 
 	// La piste « -orig » est la transcription automatique, horodatée mot par mot ;
 	// à défaut, on prend les sous-titres de la langue demandée.
-	for _, l := range []string{lang + "-orig", lang} {
+	langs := []string{lang + "-orig", lang}
+	if lang == "" {
+		langs = nil
+	}
+	// Ne rien redemander au réseau si l'une des pistes est déjà en cache.
+	for _, l := range langs {
+		if path := filepath.Join(dir, "audio."+l+".json3"); nonEmpty(path) {
+			subs, langs = path, nil
+			break
+		}
+	}
+	for _, l := range langs {
 		path := filepath.Join(dir, "audio."+l+".json3")
 		if !nonEmpty(path) {
 			err = run("--skip-download", "--ignore-no-formats-error", "--write-subs", "--write-auto-subs", "--sub-langs", l, "--sub-format", "json3")
@@ -120,7 +165,7 @@ func download(ytdlp, url, lang string) (audio, subs string, err error) {
 			break
 		}
 	}
-	if subs == "" {
+	if subs == "" && lang != "" {
 		return "", "", fmt.Errorf("pas de sous-titres « %s » récupérés : la vidéo n'en a pas, ou yt-dlp est trop ancien (pipx install \"yt-dlp[default]\", puis -yt-dlp ~/.local/bin/yt-dlp)", lang)
 	}
 

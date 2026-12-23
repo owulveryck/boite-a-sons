@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -140,6 +141,17 @@ func snap(c clip, silences []span) clip {
 	}
 	c.start, c.end = max(0, start), end
 	return c
+}
+
+// parseSpan lit un intervalle « DÉBUT-FIN » en secondes.
+func parseSpan(s string) (span, error) {
+	from, to, _ := strings.Cut(s, "-")
+	start, err1 := strconv.ParseFloat(from, 64)
+	end, err2 := strconv.ParseFloat(to, 64)
+	if err1 != nil || err2 != nil || !(start >= 0 && end > start) || math.IsInf(end, 1) {
+		return span{}, fmt.Errorf("intervalle invalide %q : attendu DÉBUT-FIN en secondes, par exemple 12.5-15", s)
+	}
+	return span{start, end}, nil
 }
 
 var notSlug = regexp.MustCompile(`[^\pL\pN]+`)

@@ -73,3 +73,14 @@ func TestSlug(t *testing.T) {
 		t.Errorf("slug() = %q", got)
 	}
 }
+
+func TestParseSpan(t *testing.T) {
+	if got, err := parseSpan("12.5-15"); err != nil || got != (span{12.5, 15}) {
+		t.Errorf("parseSpan() = %v, %v", got, err)
+	}
+	for _, s := range []string{"", "12", "15-12", "-1-3", "a-b", "NaN-3", "1-Inf"} {
+		if got, err := parseSpan(s); err == nil {
+			t.Errorf("parseSpan(%q) = %v, want erreur", s, got)
+		}
+	}
+}
