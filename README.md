@@ -1,12 +1,16 @@
 # Boîte à sons
 
 PWA statique, hébergée sur GitHub Pages : un bouton par son. On ajoute les sons depuis la
-page (bouton « Ajouter » ou glisser-déposer), un fichier audio à la fois ou un zip qui en
+page (bouton + ou glisser-déposer), un fichier audio à la fois ou un zip qui en
 contient plusieurs. Les sons sont stockés sur l'appareil (IndexedDB) et fonctionnent hors
 ligne. Rien n'est envoyé sur un serveur : chaque appareil a sa propre boîte.
 
-Un son qui porte le même nom qu'un son existant le remplace. « Modifier » permet de
+Un son qui porte le même nom qu'un son existant le remplace. « Modifier » (crayon) permet de
 supprimer des sons.
+
+« Partager » (flèche) : touchez les sons voulus (ou « Tout »), puis « Envoyer ». Un zip est créé sur
+l'appareil et proposé au menu de partage du système ; si le navigateur ne sait pas partager
+un zip, il est téléchargé. Le destinataire l'ajoute tel quel à sa boîte avec le bouton +.
 
 Formats : mp3, m4a, aac, wav, ogg, oga, opus, flac, webm. Dans un zip, les dossiers sont
 parcourus et les autres fichiers ignorés.

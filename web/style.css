@@ -1,9 +1,10 @@
 :root { color-scheme: dark; }
 * { box-sizing: border-box; }
+html { height: 100%; }
 body {
   margin: 0;
-  min-height: 100dvh;
-  padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+  min-height: 100%; /* pas 100dvh : trop haut sur iPhone, la page défilait sous la barre d'état */
+  padding: calc(12px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right))
            max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
   background: #15171c;
   color: #f2f3f5;
@@ -15,6 +16,9 @@ h1 { margin: 0 auto 0 0; font-size: 20px; }
   padding: 6px 14px; border: 1px solid #3a3f4b; border-radius: 999px;
   background: #23262e; font-size: 15px; cursor: pointer;
 }
+.tool.icon { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; }
+.icon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.icon[aria-pressed="false"] .on, .icon[aria-pressed="true"] .off { display: none; }
 .tool.primary { background: #f2f3f5; border-color: #f2f3f5; color: #15171c; font-weight: 600; }
 .tool[aria-pressed="true"] { background: #e5484d; border-color: #e5484d; }
 body.dropping { box-shadow: inset 0 0 0 4px #8ab4ff; }
@@ -41,5 +45,18 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
 .editing .sound { animation: shake .3s ease-in-out infinite alternate; outline: 2px dashed #fff; outline-offset: -6px; }
 @keyframes shake { from { rotate: -2deg; } to { rotate: 2deg; } }
 @media (prefers-reduced-motion: reduce) { .editing .sound { animation: none; } }
+.sharing .sound { position: relative; opacity: .55; }
+.sharing .sound[aria-pressed="true"] { opacity: 1; box-shadow: 0 0 0 3px #15171c, 0 0 0 6px #8ab4ff; }
+.sharing .sound[aria-pressed="true"]::after {
+  content: "✓"; position: absolute; top: -8px; right: -8px; width: 24px; height: 24px;
+  border-radius: 50%; background: #8ab4ff; color: #15171c; font-weight: 700; line-height: 24px;
+}
+#sharebar {
+  position: sticky; bottom: max(16px, env(safe-area-inset-bottom)); z-index: 1;
+  display: flex; justify-content: center; gap: 8px; width: fit-content;
+  margin: 20px auto 0; padding: 8px; border: 1px solid #3a3f4b; border-radius: 999px; background: #15171c;
+}
+#sharebar[hidden], .tool[hidden] { display: none; }
+.tool:disabled { opacity: .5; cursor: default; }
 .sound.playing { box-shadow: 0 0 0 3px #15171c, 0 0 0 6px #fff; }
 :focus-visible { outline: 3px solid #8ab4ff; outline-offset: 3px; }

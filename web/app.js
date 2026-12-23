@@ -5,6 +5,10 @@ const TYPES = {
 const grid = document.getElementById('sounds');
 const picker = document.getElementById('picker');
 const editButton = document.getElementById('edit');
+const shareButton = document.getElementById('share');
+const shareBar = document.getElementById('sharebar');
+const allButton = document.getElementById('all');
+const sendButton = document.getElementById('send');
 const setStatus = (text) => { document.getElementById('status').textContent = text; };
 
 // --- Stockage local (IndexedDB : localStorage est limité à environ 5 Mo) ---
@@ -79,6 +83,53 @@ async function* unzip(file) {
   }
 }
 
+// --- Écriture d'un zip (sans compression : l'audio est déjà compressé) ---
+
+const CRC = Uint32Array.from({ length: 256 }, (_, n) => {
+  for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1;
+  return n;
+});
+function crc32(bytes) {
+  let crc = ~0;
+  for (const b of bytes) crc = CRC[(crc ^ b) & 255] ^ (crc >>> 8);
+  return ~crc >>> 0;
+}
+
+function zip(files) {
+  const now = new Date();
+  const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+  const date = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+  const body = [];
+  const directory = [];
+  let offset = 0;
+  let directorySize = 0;
+  for (const { name, data } of files) {
+    const path = new TextEncoder().encode(name);
+    // Champs communs aux deux en-têtes ; 0x0800 : nom en UTF-8.
+    const common = new DataView(new ArrayBuffer(26));
+    common.setUint16(0, 20, true);
+    common.setUint16(2, 0x0800, true);
+    common.setUint16(6, time, true);
+    common.setUint16(8, date, true);
+    common.setUint32(10, crc32(new Uint8Array(data)), true);
+    common.setUint32(14, data.byteLength, true);
+    common.setUint32(18, data.byteLength, true);
+    common.setUint16(22, path.length, true);
+    const tail = new DataView(new ArrayBuffer(14)); // commentaire, disque, attributs, position
+    tail.setUint32(10, offset, true);
+    body.push('PK\x03\x04', common, path, data);
+    directory.push('PK\x01\x02\x14\x00', common, tail, path);
+    offset += 30 + path.length + data.byteLength;
+    directorySize += 46 + path.length;
+  }
+  const end = new DataView(new ArrayBuffer(18));
+  end.setUint16(4, files.length, true);
+  end.setUint16(6, files.length, true);
+  end.setUint32(8, directorySize, true);
+  end.setUint32(12, offset, true);
+  return new Blob([...body, ...directory, 'PK\x05\x06', end]);
+}
+
 // --- Ajout de sons ---
 
 async function addSound(path, data) {
@@ -132,33 +183,90 @@ document.addEventListener('drop', async (e) => {
   if (e.dataTransfer.files.length) await addFiles([...e.dataTransfer.files]);
 });
 
-// --- Mode modification : toucher un son le supprime ---
+// --- Modes : en modification, toucher un son le supprime ; en partage, il le sélectionne ---
 
-let editing = false;
-editButton.addEventListener('click', () => {
-  editing = !editing;
-  document.body.classList.toggle('editing', editing);
-  editButton.textContent = editing ? 'Terminé' : 'Modifier';
-  editButton.setAttribute('aria-pressed', editing);
+let mode = ''; // '', 'editing' ou 'sharing'
+const selected = new Set();
+
+function setMode(next) {
+  mode = next;
+  selected.clear();
+  document.body.classList.toggle('editing', mode === 'editing');
+  document.body.classList.toggle('sharing', mode === 'sharing');
+  // L'icône suit aria-pressed (voir style.css).
+  editButton.title = mode === 'editing' ? 'Terminé' : 'Modifier';
+  editButton.setAttribute('aria-pressed', mode === 'editing');
+  shareButton.title = mode === 'sharing' ? 'Annuler' : 'Partager';
+  shareButton.setAttribute('aria-pressed', mode === 'sharing');
+  shareBar.hidden = mode !== 'sharing';
+  setStatus({ editing: 'Touchez un son pour le supprimer.', sharing: 'Touchez les sons à partager.' }[mode] || '');
   players.forEach((p) => p.pause());
+  showSelection();
+}
+editButton.addEventListener('click', () => setMode(mode === 'editing' ? '' : 'editing'));
+shareButton.addEventListener('click', () => setMode(mode === 'sharing' ? '' : 'sharing'));
+
+// --- Partage ---
+
+function showSelection() {
+  for (const [id, button] of buttons) {
+    if (mode === 'sharing') button.setAttribute('aria-pressed', selected.has(id));
+    else button.removeAttribute('aria-pressed');
+  }
+  sendButton.disabled = !selected.size;
+  sendButton.textContent = selected.size ? `Envoyer (${selected.size})` : 'Envoyer';
+  allButton.textContent = selected.size === sounds.length ? 'Aucun' : 'Tout';
+}
+
+allButton.addEventListener('click', () => {
+  const all = selected.size === sounds.length;
+  selected.clear();
+  if (!all) sounds.forEach((s) => selected.add(s.id));
+  showSelection();
+});
+
+sendButton.addEventListener('click', async () => {
+  // Pas d'attente avant share() : le navigateur l'exige dans la foulée du clic.
+  const file = new File([zip(sounds.filter((s) => selected.has(s.id)))], 'sons.zip', { type: 'application/zip' });
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] });
+      setMode('');
+      return;
+    } catch (err) {
+      if (err.name === 'AbortError') return; // partage annulé : on garde la sélection
+      // Certains navigateurs n'acceptent pas les zip : on le télécharge.
+    }
+  }
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(file);
+  link.download = file.name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  setMode('');
+  setStatus('Ce navigateur ne sait pas partager un zip : « sons.zip » a été téléchargé, joignez-le à votre message.');
 });
 
 // --- Boutons ---
 
+let sounds = [];
 let urls = [];
 let players = [];
+const buttons = new Map(); // id du son → bouton
 
 async function render() {
-  const sounds = await allSounds();
+  sounds = await allSounds();
   sounds.sort((a, b) => a.name.localeCompare(b.name, 'fr', { numeric: true }));
   players.forEach((p) => p.pause());
   urls.forEach((u) => URL.revokeObjectURL(u));
   urls = [];
   players = [];
+  buttons.clear();
   grid.replaceChildren(...sounds.map(soundButton));
-  editButton.hidden = !sounds.length;
+  editButton.hidden = shareButton.hidden = !sounds.length;
+  showSelection();
   if (!sounds.length) {
-    if (editing) editButton.click();
+    if (mode) setMode('');
     setStatus('Ajoutez un fichier audio, ou un zip de fichiers audio.');
   }
   return sounds.length;
@@ -174,10 +282,16 @@ function soundButton(sound, index) {
   const text = document.createElement('span');
   text.textContent = label(sound.name);
   button.append(text);
+  buttons.set(sound.id, button);
 
   let audio;
   button.addEventListener('click', async () => {
-    if (editing) {
+    if (mode === 'sharing') {
+      if (!selected.delete(sound.id)) selected.add(sound.id);
+      showSelection();
+      return;
+    }
+    if (mode === 'editing') {
       if (confirm(`Supprimer « ${label(sound.name)} » ?`)) {
         await deleteSound(sound.id);
         await render();
