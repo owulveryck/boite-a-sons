@@ -9,6 +9,7 @@ const shareButton = document.getElementById('share');
 const shareBar = document.getElementById('sharebar');
 const allButton = document.getElementById('all');
 const sendButton = document.getElementById('send');
+const boostButton = document.getElementById('boost');
 const setStatus = (text) => { document.getElementById('status').textContent = text; };
 
 // --- Stockage local (IndexedDB : localStorage est limité à environ 5 Mo) ---
@@ -247,6 +248,38 @@ sendButton.addEventListener('click', async () => {
   setStatus('Ce navigateur ne sait pas partager un zip : « sons.zip » a été téléchargé, joignez-le à votre message.');
 });
 
+// --- « À fond » ---
+// Une page ne peut pas toucher au volume de l'appareil : on amplifie le son lui-même,
+// avec un limiteur pour éviter la saturation.
+
+let boost = false;
+let context;
+let loud; // entrée de l'amplificateur
+const sources = new WeakMap(); // lecteur → sa source Web Audio (une seule possible, définitive)
+
+function route(audio) {
+  if (!boost && !sources.has(audio)) return; // lecture directe, sans Web Audio
+  if (!context) {
+    // Sur iPhone, sinon, le bouton silencieux couperait aussi le son.
+    if (navigator.audioSession) navigator.audioSession.type = 'playback';
+    context = new AudioContext();
+    loud = new GainNode(context, { gain: 8 });
+    loud.connect(new DynamicsCompressorNode(context, { threshold: -10, knee: 0, ratio: 20, attack: 0.002, release: 0.1 }))
+      .connect(context.destination);
+  }
+  if (context.state !== 'running') context.resume();
+  if (!sources.has(audio)) sources.set(audio, context.createMediaElementSource(audio));
+  const source = sources.get(audio);
+  source.disconnect();
+  source.connect(boost ? loud : context.destination);
+}
+
+boostButton.addEventListener('click', () => {
+  boost = !boost;
+  boostButton.setAttribute('aria-pressed', boost);
+  players.filter((p) => !p.paused).forEach(route); // effet immédiat sur le son en cours
+});
+
 // --- Boutons ---
 
 let sounds = [];
@@ -263,7 +296,7 @@ async function render() {
   players = [];
   buttons.clear();
   grid.replaceChildren(...sounds.map(soundButton));
-  editButton.hidden = shareButton.hidden = !sounds.length;
+  editButton.hidden = shareButton.hidden = boostButton.hidden = !sounds.length;
   showSelection();
   if (!sounds.length) {
     if (mode) setMode('');
@@ -312,6 +345,7 @@ function soundButton(sound, index) {
     }
     // Un seul son à la fois : le nouveau remplace celui en cours.
     players.forEach((p) => p.pause());
+    route(audio);
     audio.currentTime = 0;
     audio.play().catch((err) => {
       if (err.name !== 'AbortError') setStatus(`Impossible de lire « ${label(sound.name)} » sur cet appareil.`);

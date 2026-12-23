@@ -31,10 +31,16 @@
 </header>
 <p id="status" role="status"></p>
 <main id="sounds"></main>
-<div id="sharebar" hidden>
-  <button type="button" id="all" class="tool">Tout</button>
-  <button type="button" id="send" class="tool primary" disabled>Envoyer</button>
-</div>
+<footer>
+  <button type="button" id="boost" class="tool" aria-pressed="false" hidden>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/></svg>
+    À fond
+  </button>
+  <div id="sharebar" hidden>
+    <button type="button" id="all" class="tool">Tout</button>
+    <button type="button" id="send" class="tool primary" disabled>Envoyer</button>
+  </div>
+</footer>
 
 <script type="module" src="app.js"></script>
 </body>

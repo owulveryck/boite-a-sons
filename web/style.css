@@ -5,7 +5,7 @@ body {
   margin: 0;
   min-height: 100%; /* pas 100dvh : trop haut sur iPhone, la page défilait sous la barre d'état */
   padding: calc(12px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right))
-           max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+           calc(84px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left));
   background: #15171c;
   color: #f2f3f5;
   font: 16px/1.4 system-ui, sans-serif;
@@ -51,12 +51,19 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
   content: "✓"; position: absolute; top: -8px; right: -8px; width: 24px; height: 24px;
   border-radius: 50%; background: #8ab4ff; color: #15171c; font-weight: 700; line-height: 24px;
 }
-#sharebar {
-  position: sticky; bottom: max(16px, env(safe-area-inset-bottom)); z-index: 1;
-  display: flex; justify-content: center; gap: 8px; width: fit-content;
-  margin: 20px auto 0; padding: 8px; border: 1px solid #3a3f4b; border-radius: 999px; background: #15171c;
+footer {
+  position: fixed; inset: auto 0 max(16px, env(safe-area-inset-bottom)); z-index: 1;
+  display: flex; justify-content: center; pointer-events: none;
 }
-#sharebar[hidden], .tool[hidden] { display: none; }
+footer > * { pointer-events: auto; }
+#boost { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 20px; font-weight: 600; box-shadow: 0 2px 12px #000a; }
+#boost svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#boost[aria-pressed="true"] { background: #ffb224; border-color: #ffb224; color: #15171c; }
+.editing #boost, .sharing #boost { display: none; }
+#sharebar {
+  display: flex; gap: 8px; padding: 8px; border: 1px solid #3a3f4b; border-radius: 999px; background: #15171c;
+}
+#sharebar[hidden], #boost[hidden], .tool[hidden] { display: none; }
 .tool:disabled { opacity: .5; cursor: default; }
 .sound.playing { box-shadow: 0 0 0 3px #15171c, 0 0 0 6px #fff; }
 :focus-visible { outline: 3px solid #8ab4ff; outline-offset: 3px; }

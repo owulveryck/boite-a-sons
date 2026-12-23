@@ -8,6 +8,9 @@ ligne. Rien n'est envoyé sur un serveur : chaque appareil a sa propre boîte.
 Un son qui porte le même nom qu'un son existant le remplace. « Modifier » (crayon) permet de
 supprimer des sons.
 
+« À fond », en bas de l'écran, amplifie les sons tant qu'il est actif. Le volume de l'appareil
+ne change pas : une page web n'y a pas accès.
+
 « Partager » (flèche) : touchez les sons voulus (ou « Tout »), puis « Envoyer ». Un zip est créé sur
 l'appareil et proposé au menu de partage du système ; si le navigateur ne sait pas partager
 un zip, il est téléchargé. Le destinataire l'ajoute tel quel à sa boîte avec le bouton +.
