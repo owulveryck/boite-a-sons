@@ -172,7 +172,102 @@ async function addFiles(files) {
 picker.addEventListener('change', async () => {
   const files = [...picker.files];
   picker.value = '';
+  addDialog.close();
   if (files.length) await addFiles(files);
+});
+
+// --- Ajout depuis une adresse : le serveur de répliques, ou directement un mp3 ou un zip ---
+
+const addDialog = document.getElementById('adddialog');
+const urlInput = document.getElementById('url');
+const fetchButton = document.getElementById('fetch');
+const remote = document.getElementById('remote');
+const importButton = document.getElementById('import');
+const setRemoteStatus = (text) => { document.getElementById('remotestatus').textContent = text; };
+let remoteSounds = []; // { name, url, box }
+
+document.getElementById('add').addEventListener('click', () => {
+  setMode('');
+  remoteSounds = [];
+  remote.replaceChildren();
+  setRemoteStatus('');
+  showImport();
+  urlInput.value = localStorage.getItem('url') || '';
+  addDialog.showModal();
+});
+document.getElementById('closeadd').addEventListener('click', () => addDialog.close());
+
+async function download(url) {
+  let res;
+  try {
+    res = await fetch(url, { cache: 'no-cache' });
+  } catch {
+    throw new Error('serveur injoignable. Êtes-vous sur le même réseau, et son certificat est-il installé ?');
+  }
+  if (!res.ok) throw new Error(`le serveur répond ${res.status}`);
+  return res;
+}
+
+function showImport() {
+  const count = remoteSounds.filter((s) => s.box.checked).length;
+  importButton.hidden = !remoteSounds.length;
+  importButton.disabled = !count;
+  importButton.textContent = `Importer (${count})`;
+}
+
+document.getElementById('urlform').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  fetchButton.disabled = true;
+  remoteSounds = [];
+  remote.replaceChildren();
+  showImport();
+  setRemoteStatus('Recherche…');
+  try {
+    const text = urlInput.value.trim();
+    const url = new URL(/^https?:/i.test(text) ? text : `https://${text}`);
+    const file = decodeURIComponent(url.pathname.split('/').pop());
+    if (extension(file) === 'zip' || isAudio(file)) {
+      const data = await (await download(url)).blob();
+      addDialog.close();
+      await addFiles([new File([data], file)]);
+      return;
+    }
+    const list = await (await download(new URL('/samples/index.json', url))).json();
+    localStorage.setItem('url', text);
+    const known = new Set(sounds.map((s) => s.id));
+    remoteSounds = list.filter((s) => isAudio(s.name)).map(({ name }) => {
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.addEventListener('change', showImport);
+      const line = document.createElement('label');
+      line.append(box, label(name) + (known.has(name.normalize('NFC')) ? ' (déjà ajouté)' : ''));
+      remote.append(line);
+      return { name, box, url: new URL(`/samples/${encodeURIComponent(name)}`, url) };
+    });
+    setRemoteStatus(remoteSounds.length ? 'Cochez les sons à importer.' : 'Aucun son sur ce serveur.');
+    showImport();
+  } catch (err) {
+    setRemoteStatus(`Impossible de lire cette adresse : ${err.message}`);
+  } finally {
+    fetchButton.disabled = false;
+  }
+});
+
+importButton.addEventListener('click', async () => {
+  importButton.disabled = true;
+  const chosen = remoteSounds.filter((s) => s.box.checked);
+  try {
+    const files = [];
+    for (const { name, url } of chosen) {
+      setRemoteStatus(`Téléchargement de « ${label(name)} »…`);
+      files.push(new File([await (await download(url)).blob()], name));
+    }
+    addDialog.close();
+    await addFiles(files);
+  } catch (err) {
+    setRemoteStatus(`Import interrompu : ${err.message}`);
+    importButton.disabled = false;
+  }
 });
 
 // Glisser-déposer sur ordinateur.

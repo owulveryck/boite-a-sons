@@ -24,10 +24,9 @@
     <svg class="off" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M8 11H6v10h12V11h-2"/></svg>
     <svg class="on" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
   </button>
-  <label class="tool primary icon" title="Ajouter">
+  <button type="button" id="add" class="tool primary icon" aria-label="Ajouter" title="Ajouter">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-    <input type="file" id="picker" aria-label="Ajouter" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.oga,.opus,.flac,.webm,.zip,application/zip" multiple hidden>
-  </label>
+  </button>
 </header>
 <p id="status" role="status"></p>
 <main id="sounds"></main>
@@ -41,6 +40,25 @@
     <button type="button" id="send" class="tool primary" disabled>Envoyer</button>
   </div>
 </footer>
+
+<dialog id="adddialog" aria-label="Ajouter des sons">
+  <label class="tool primary">Choisir des fichiers
+    <input type="file" id="picker" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.oga,.opus,.flac,.webm,.zip,application/zip" multiple hidden>
+  </label>
+  <form id="urlform">
+    <label for="url">Ou depuis une adresse</label>
+    <div class="row">
+      <input id="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://repliques" required>
+      <button id="fetch" class="tool">Voir</button>
+    </div>
+  </form>
+  <p id="remotestatus" role="status"></p>
+  <div id="remote"></div>
+  <div class="row">
+    <button type="button" id="closeadd" class="tool">Fermer</button>
+    <button type="button" id="import" class="tool primary" hidden>Importer</button>
+  </div>
+</dialog>
 
 <script type="module" src="app.js"></script>
 </body>
