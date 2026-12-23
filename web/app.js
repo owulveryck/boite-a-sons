@@ -196,6 +196,8 @@ function soundButton(sound, index) {
       audio.currentTime = 0;
       return;
     }
+    // Un seul son à la fois : le nouveau remplace celui en cours.
+    players.forEach((p) => p.pause());
     audio.currentTime = 0;
     audio.play().catch((err) => {
       if (err.name !== 'AbortError') setStatus(`Impossible de lire « ${label(sound.name)} » sur cet appareil.`);
