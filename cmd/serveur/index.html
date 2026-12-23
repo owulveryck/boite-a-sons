@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Répliques</title>
+<style>
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0 auto; max-width: 720px; padding: 20px 16px 48px; background: #15171c; color: #f2f3f5; font: 16px/1.45 system-ui, sans-serif; }
+h1 { margin: 0 0 16px; font-size: 22px; }
+h2 { margin: 32px 0 8px; font-size: 18px; }
+form { display: grid; gap: 14px; }
+label { display: grid; gap: 4px; font-weight: 600; }
+small { color: #b9bec9; font-weight: 400; }
+input, button { font: inherit; color: inherit; border: 1px solid #3a3f4b; border-radius: 10px; background: #23262e; padding: 10px 12px; min-width: 0; }
+button { background: #f2f3f5; color: #15171c; font-weight: 600; cursor: pointer; }
+button:disabled { opacity: .5; }
+details > div { display: grid; gap: 14px; margin-top: 10px; }
+summary { cursor: pointer; }
+:focus-visible { outline: 3px solid #8ab4ff; outline-offset: 2px; }
+#message { white-space: pre-wrap; overflow-wrap: anywhere; }
+#message.erreur { color: #ff9a9d; }
+#texte { max-height: 50vh; overflow: auto; padding: 12px; border-radius: 10px; background: #0d0e12; font-size: 14px; white-space: pre-wrap; }
+ul { list-style: none; margin: 0; padding: 0; }
+li { padding: 12px 0; border-top: 1px solid #2c303a; }
+li a { overflow-wrap: anywhere; }
+a { color: #8ab4ff; }
+.elargir { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.elargir button { background: #23262e; color: inherit; font-size: 15px; }
+audio { display: block; width: 100%; height: 40px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<h1>Répliques</h1>
+<form id="form">
+  <label>URL de la vidéo YouTube
+    <input name="url" type="url" required placeholder="https://www.youtube.com/watch?v=…">
+  </label>
+  <label>Expression régulière
+    <input name="regexp" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="ne jurez pas">
+    <small>Majuscules et accents ignorés. Laissez vide pour afficher le texte de la vidéo.</small>
+  </label>
+  <details>
+    <summary>Plus d'options</summary>
+    <div>
+      <label>Nom du son
+        <input name="nom" placeholder="marie-therese-ne-jurez-pas">
+      </label>
+      <label>Intervalle en secondes
+        <input name="intervalle" placeholder="12.5-15">
+        <small>À la place de l'expression, quand les sous-titres sont faux. Le nom est alors obligatoire.</small>
+      </label>
+    </div>
+  </details>
+  <button id="go">Extraire</button>
+</form>
+<p id="message" role="status"></p>
+<pre id="texte" hidden></pre>
+<h2>Sons disponibles</h2>
+<p><a href="samples/boite-a-sons.zip" download>Tout télécharger (zip)</a> · <a href="samples/">Dossier samples</a></p>
+<ul id="sons"></ul>
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const say = (text, error) => { $('message').textContent = text; $('message').className = error ? 'erreur' : ''; };
+
+async function refresh() {
+  const sounds = await (await fetch('samples/index.json')).json();
+  $('sons').replaceChildren(...sounds.map((s) => {
+    const li = document.createElement('li');
+    const link = document.createElement('a');
+    link.href = 'samples/' + encodeURIComponent(s.name);
+    link.textContent = s.name;
+    const audio = document.createElement('audio');
+    audio.controls = true;
+    audio.preload = 'none';
+    audio.src = `${link.href}?v=${Date.parse(s.date)}`; // le son change sous le même nom
+    li.append(link, audio);
+    if (s.source) li.append(widenButtons(s));
+    return li;
+  }));
+}
+
+function widenButtons({ name, source }) {
+  const row = document.createElement('div');
+  row.className = 'elargir';
+  for (const [side, text] of [['avant', '+1 s avant'], ['apres', '+1 s après']]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = text;
+    button.disabled = side === 'avant' && source.debut <= 0;
+    button.addEventListener('click', async () => {
+      row.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+      say(`Nouvelle découpe de ${name}…`);
+      try {
+        const res = await fetch('elargir', { method: 'POST', body: new URLSearchParams({ nom: name, cote: side }) });
+        const out = await res.json();
+        if (out.erreur) throw new Error(out.erreur);
+        say(`${name} refait avec 1 s de plus ${side === 'avant' ? 'au début' : 'à la fin'}.`);
+      } catch (err) {
+        say(`Erreur : ${err.message}`, true);
+      }
+      await refresh();
+    });
+    row.append(button);
+  }
+  const range = document.createElement('small');
+  range.textContent = `${source.debut.toFixed(1)} → ${source.fin.toFixed(1)} s`;
+  row.append(range);
+  return row;
+}
+
+$('form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('go').disabled = true;
+  $('texte').hidden = true;
+  say('Téléchargement et extraction… cela peut prendre une minute.');
+  try {
+    const res = await fetch('extraire', { method: 'POST', body: new URLSearchParams(new FormData(e.target)) });
+    const out = await res.json();
+    if (out.erreur) return say(out.erreur, true);
+    if (out.fichiers) {
+      say(`Ajouté : ${out.fichiers.join(', ')}`);
+      await refresh();
+    } else {
+      say('Texte de la vidéo, avec les secondes :');
+      $('texte').textContent = out.texte;
+      $('texte').hidden = false;
+    }
+  } catch (err) {
+    say(`Erreur : ${err.message}`, true);
+  } finally {
+    $('go').disabled = false;
+  }
+});
+refresh().catch((err) => say(`Liste indisponible : ${err.message}`, true));
+</script>
+</body>
+</html>

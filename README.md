@@ -15,6 +15,9 @@ ne change pas : une page web n'y a pas accès.
 l'appareil et proposé au menu de partage du système ; si le navigateur ne sait pas partager
 un zip, il est téléchargé. Le destinataire l'ajoute tel quel à sa boîte avec le bouton +.
 
+Le bouton + propose aussi d'importer depuis une adresse : celle du serveur de répliques
+(voir plus bas), qui affiche ses sons à cocher, ou celle d'un mp3 ou d'un zip.
+
 Formats : mp3, m4a, aac, wav, ogg, oga, opus, flac, webm. Dans un zip, les dossiers sont
 parcourus et les autres fichiers ignorés.
 
@@ -42,3 +45,16 @@ La première commande télécharge l'audio et les sous-titres dans le cache util
 (`~/.cache/boite-a-sons` sous Linux) ; les suivantes découpent à partir de ces fichiers.
 
 Autres options : `-lang`, `-avant`, `-apres` (secondes ajoutées), `-yt-dlp`.
+
+## Extraire depuis une page web : `serveur`
+
+Page où l'on donne l'URL d'une vidéo YouTube et une expression régulière. Les mp3 sont
+publiés dans `samples/`, avec `boite-a-sons.zip` refait à chaque ajout. L'application lit la
+liste dans `samples/index.json`. « +1 s avant » et « +1 s après » refont un son sous le même
+nom, avec une seconde de plus à chaque appui. `-origines` fixe les sites autorisés à lire les sons.
+
+    go build -o . ./cmd/extrait ./cmd/serveur
+    ./serveur -extrait ./extrait -samples samples -yt-dlp yt-dlp
+
+Il écoute sur `localhost:8765` et n'a pas d'authentification : à garder sur un réseau privé,
+derrière un proxy HTTPS (l'application, servie en HTTPS, ne peut pas lire une adresse HTTP).
