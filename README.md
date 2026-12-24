@@ -5,8 +5,10 @@ page (bouton + ou glisser-déposer), un fichier audio à la fois ou un zip qui e
 contient plusieurs. Les sons sont stockés sur l'appareil (IndexedDB) et fonctionnent hors
 ligne. Rien n'est envoyé sur un serveur : chaque appareil a sa propre boîte.
 
-Un son qui porte le même nom qu'un son existant le remplace. « Modifier » (crayon) permet de
-supprimer des sons.
+Un son qui porte le même nom qu'un son existant le remplace. Un appui long sur un son, ou
+« Modifier » (crayon), fait trembler les icônes : la croix supprime un son ; en touchant
+un son, on peut changer sa couleur ou son nom dans le bandeau du bas. « Terminé », ou toucher à
+côté des icônes, revient à la normale.
 
 « À fond », en bas de l'écran, amplifie les sons tant qu'il est actif. Le volume de l'appareil
 ne change pas : une page web n'y a pas accès.

@@ -42,6 +42,8 @@ function label(name) {
   const base = isAudio(name) ? name.replace(/\.\w+$/, '') : name;
   return base.replace(/[_-]+/g, ' ').trim() || name;
 }
+// Un son renommé garde le titre tel qu'il a été saisi.
+const titleOf = (sound) => sound.title || label(sound.name);
 
 // --- Lecture d'un zip (sans bibliothèque : DecompressionStream fait le deflate) ---
 
@@ -135,8 +137,8 @@ function zip(files) {
 
 async function addSound(path, data) {
   const name = path.split('/').pop().normalize('NFC');
-  // Même nom = même son : un nouvel envoi remplace l'ancien.
-  await saveSound({ id: name, name, type: TYPES[extension(name)], data });
+  // Même nom = même son : un nouvel envoi remplace l'ancien, qui garde son titre et sa couleur.
+  await saveSound({ ...sounds.find((s) => s.id === name), id: name, name, type: TYPES[extension(name)], data });
 }
 
 async function addFiles(files) {
@@ -279,14 +281,16 @@ document.addEventListener('drop', async (e) => {
   if (e.dataTransfer.files.length) await addFiles([...e.dataTransfer.files]);
 });
 
-// --- Modes : en modification, toucher un son le supprime ; en partage, il le sélectionne ---
+// --- Modes : en modification, chaque son a une croix, et le bandeau agit sur celui qu'on touche ; en partage, on en sélectionne plusieurs ---
 
 let mode = ''; // '', 'editing' ou 'sharing'
 const selected = new Set();
+let current; // son choisi en modification
 
 function setMode(next) {
   mode = next;
   selected.clear();
+  current = undefined;
   document.body.classList.toggle('editing', mode === 'editing');
   document.body.classList.toggle('sharing', mode === 'sharing');
   // L'icône suit aria-pressed (voir style.css).
@@ -295,20 +299,146 @@ function setMode(next) {
   shareButton.title = mode === 'sharing' ? 'Annuler' : 'Partager';
   shareButton.setAttribute('aria-pressed', mode === 'sharing');
   shareBar.hidden = mode !== 'sharing';
-  setStatus({ editing: 'Touchez un son pour le supprimer.', sharing: 'Touchez les sons à partager.' }[mode] || '');
+  editBar.hidden = mode !== 'editing';
+  setStatus({ editing: 'Touchez un son pour changer sa couleur ou son nom, ou sa croix pour le supprimer.', sharing: 'Touchez les sons à partager.' }[mode] || '');
   players.forEach((p) => p.pause());
   showSelection();
 }
 editButton.addEventListener('click', () => setMode(mode === 'editing' ? '' : 'editing'));
 shareButton.addEventListener('click', () => setMode(mode === 'sharing' ? '' : 'sharing'));
 
+// Un appui long sur un son passe en modification.
+let hold; // minuterie de l'appui en cours
+let held = false; // l'appui a été long : le clic qui suit le relâchement est ignoré
+let holdX, holdY;
+document.addEventListener('pointerdown', () => { clearTimeout(hold); held = false; }, true);
+grid.addEventListener('pointerdown', (e) => {
+  const button = e.target.closest('.sound');
+  if (mode || e.button !== 0 || !e.isPrimary || !button) return;
+  holdX = e.clientX;
+  holdY = e.clientY;
+  hold = setTimeout(() => {
+    held = true;
+    setMode('editing');
+    choose(sounds.find((s) => buttons.get(s.id) === button));
+  }, 500);
+});
+grid.addEventListener('pointermove', (e) => {
+  if (Math.hypot(e.clientX - holdX, e.clientY - holdY) > 10) clearTimeout(hold);
+});
+for (const type of ['pointerup', 'pointercancel', 'pointerleave']) grid.addEventListener(type, () => clearTimeout(hold));
+grid.addEventListener('contextmenu', (e) => e.preventDefault()); // menu d'Android sur appui long
+document.addEventListener('click', (e) => {
+  if (!held) return;
+  held = false;
+  e.stopPropagation();
+}, true);
+
+// Retour à la normale : « Terminé », la coche en haut, toucher à côté des sons, ou Échap.
+document.getElementById('done').addEventListener('click', () => setMode(''));
+document.addEventListener('click', (e) => {
+  if (mode === 'editing' && !e.target.closest('.cell, header, footer, dialog')) setMode('');
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && mode === 'editing' && !document.querySelector('dialog[open]')) setMode('');
+});
+
+const editBar = document.getElementById('editbar');
+const palette = document.getElementById('palette');
+const renameButton = document.getElementById('rename');
+const color = (hue, chroma = 0.15) => `oklch(0.5 ${chroma} ${hue})`;
+const COLORS = {
+  Rouge: color(25), Orange: color(55), Olive: color(105), Vert: color(145),
+  Turquoise: color(200), Bleu: color(255), Violet: color(300), Rose: color(350), Gris: color(0, 0),
+};
+const swatches = Object.entries(COLORS).map(([name, value]) => {
+  const swatch = document.createElement('button');
+  swatch.type = 'button';
+  swatch.title = name;
+  swatch.setAttribute('aria-label', name);
+  swatch.style.setProperty('--color', value);
+  swatch.addEventListener('click', async () => {
+    const sound = current;
+    sound.color = value;
+    buttons.get(sound.id).style.setProperty('--color', value);
+    choose(sound);
+    try {
+      await saveSound(sound);
+    } catch (err) {
+      setStatus(`Impossible d’enregistrer la couleur : ${err.message}`);
+    }
+  });
+  palette.append(swatch);
+  return { swatch, value };
+});
+
+function choose(sound) {
+  current = sound;
+  showSelection();
+}
+renameButton.addEventListener('click', () => askTitle(current));
+
+async function removeSound(sound) {
+  if (!confirm(`Supprimer « ${titleOf(sound)} » ?`)) return;
+  await deleteSound(sound.id);
+  if (current?.id === sound.id) current = undefined;
+  await render();
+  setStatus(`« ${titleOf(sound)} » supprimé.`);
+}
+
+const renameDialog = document.getElementById('renamedialog');
+const titleInput = document.getElementById('title');
+const setRenameStatus = (text) => { document.getElementById('renamestatus').textContent = text; };
+let renaming;
+
+function askTitle(sound) {
+  renaming = sound;
+  titleInput.value = titleOf(sound);
+  setRenameStatus('');
+  renameDialog.showModal();
+  titleInput.select();
+}
+document.getElementById('closerename').addEventListener('click', () => renameDialog.close());
+
+document.getElementById('renameform').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const title = titleInput.value.trim().normalize('NFC');
+  // Le titre devient aussi le nom du fichier, utilisé pour le partage.
+  const base = title.replace(/[\/\\:*?"<>|]+/g, '-').replace(/^[.\s]+/, '');
+  if (!base) { setRenameStatus('Donnez un nom à ce son.'); return; }
+  const name = `${base}.${extension(renaming.name)}`;
+  if (sounds.some((s) => s.id !== renaming.id && (s.id === name || titleOf(s) === title))) {
+    setRenameStatus('Un autre son porte déjà ce nom.');
+    return;
+  }
+  try {
+    const old = renaming.id;
+    await store('readwrite', (s) => {
+      if (name !== old) s.delete(old);
+      return s.put({ ...renaming, id: name, name, title });
+    });
+  } catch (err) {
+    setRenameStatus(`Impossible de renommer ce son : ${err.message}`);
+    return;
+  }
+  renameDialog.close();
+  current = { id: name }; // render() retrouve le son sous son nouveau nom
+  await render();
+  setStatus(`Son renommé en « ${title} ».`);
+});
+
 // --- Partage ---
 
 function showSelection() {
   for (const [id, button] of buttons) {
-    if (mode === 'sharing') button.setAttribute('aria-pressed', selected.has(id));
+    if (mode) button.setAttribute('aria-pressed', mode === 'sharing' ? selected.has(id) : id === current?.id);
     else button.removeAttribute('aria-pressed');
   }
+  for (const { swatch, value } of swatches) {
+    swatch.disabled = !current;
+    swatch.setAttribute('aria-pressed', current?.color === value);
+  }
+  renameButton.disabled = !current;
   sendButton.disabled = !selected.size;
   sendButton.textContent = selected.size ? `Envoyer (${selected.size})` : 'Envoyer';
   allButton.textContent = selected.size === sounds.length ? 'Aucun' : 'Tout';
@@ -385,12 +515,13 @@ const buttons = new Map(); // id du son → bouton
 async function render() {
   sounds = await allSounds();
   sounds.sort((a, b) => a.name.localeCompare(b.name, 'fr', { numeric: true }));
+  current = sounds.find((s) => s.id === current?.id);
   players.forEach((p) => p.pause());
   urls.forEach((u) => URL.revokeObjectURL(u));
   urls = [];
   players = [];
   buttons.clear();
-  grid.replaceChildren(...sounds.map(soundButton));
+  grid.replaceChildren(...sounds.map(soundCell));
   editButton.hidden = shareButton.hidden = boostButton.hidden = !sounds.length;
   showSelection();
   if (!sounds.length) {
@@ -400,31 +531,35 @@ async function render() {
   return sounds.length;
 }
 
-function soundButton(sound, index) {
+function soundCell(sound, index) {
   const url = URL.createObjectURL(new Blob([sound.data], { type: sound.type }));
   urls.push(url);
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'sound';
-  button.style.setProperty('--hue', (index * 137.5) % 360);
+  button.style.setProperty('--color', sound.color || color((index * 137.5) % 360));
   const text = document.createElement('span');
-  text.textContent = label(sound.name);
+  text.textContent = titleOf(sound);
   button.append(text);
   buttons.set(sound.id, button);
+  const cross = document.createElement('button');
+  cross.type = 'button';
+  cross.className = 'cross';
+  cross.setAttribute('aria-label', `Supprimer « ${titleOf(sound)} »`);
+  cross.addEventListener('click', () => removeSound(sound));
+  const cell = document.createElement('div');
+  cell.className = 'cell';
+  cell.append(button, cross);
 
   let audio;
-  button.addEventListener('click', async () => {
+  button.addEventListener('click', () => {
     if (mode === 'sharing') {
       if (!selected.delete(sound.id)) selected.add(sound.id);
       showSelection();
       return;
     }
     if (mode === 'editing') {
-      if (confirm(`Supprimer « ${label(sound.name)} » ?`)) {
-        await deleteSound(sound.id);
-        await render();
-        setStatus(`« ${label(sound.name)} » supprimé.`);
-      }
+      choose(sound);
       return;
     }
     if (!audio) {
@@ -443,10 +578,10 @@ function soundButton(sound, index) {
     route(audio);
     audio.currentTime = 0;
     audio.play().catch((err) => {
-      if (err.name !== 'AbortError') setStatus(`Impossible de lire « ${label(sound.name)} » sur cet appareil.`);
+      if (err.name !== 'AbortError') setStatus(`Impossible de lire « ${titleOf(sound)} » sur cet appareil.`);
     });
   });
-  return button;
+  return cell;
 }
 
 // --- Démarrage ---

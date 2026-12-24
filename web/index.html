@@ -35,6 +35,13 @@
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/></svg>
     À fond
   </button>
+  <div id="editbar" hidden>
+    <div id="palette" role="group" aria-label="Couleur du son"></div>
+    <div class="row">
+      <button type="button" id="rename" class="tool" disabled>Renommer</button>
+      <button type="button" id="done" class="tool primary">Terminé</button>
+    </div>
+  </div>
   <div id="sharebar" hidden>
     <button type="button" id="all" class="tool">Tout</button>
     <button type="button" id="send" class="tool primary" disabled>Envoyer</button>
@@ -48,7 +55,7 @@
   <form id="urlform">
     <label for="url">Ou depuis une adresse</label>
     <div class="row">
-      <input id="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://repliques" required>
+      <input id="url" class="field" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://repliques" required>
       <button id="fetch" class="tool">Voir</button>
     </div>
   </form>
@@ -58,6 +65,18 @@
     <button type="button" id="closeadd" class="tool">Fermer</button>
     <button type="button" id="import" class="tool primary" hidden>Importer</button>
   </div>
+</dialog>
+
+<dialog id="renamedialog" aria-label="Renommer le son">
+  <form id="renameform">
+    <label for="title">Nom du son</label>
+    <input id="title" class="field" autocomplete="off" enterkeyhint="done" maxlength="100" required>
+    <p id="renamestatus" role="status"></p>
+    <div class="row">
+      <button type="button" id="closerename" class="tool">Annuler</button>
+      <button class="tool primary">Renommer</button>
+    </div>
+  </form>
 </dialog>
 
 <script type="module" src="app.js"></script>
