@@ -21,7 +21,20 @@ summary { cursor: pointer; }
 :focus-visible { outline: 3px solid #8ab4ff; outline-offset: 2px; }
 #message { white-space: pre-wrap; overflow-wrap: anywhere; }
 #message.erreur { color: #ff9a9d; }
-#texte { max-height: 50vh; overflow: auto; padding: 12px; border-radius: 10px; background: #0d0e12; font-size: 14px; white-space: pre-wrap; }
+[hidden] { display: none !important; }
+dialog { width: min(680px, calc(100vw - 24px)); height: min(720px, calc(100dvh - 24px)); max-height: none; padding: 16px; border: 1px solid #3a3f4b; border-radius: 16px; background: #15171c; color: inherit; }
+dialog[open] { display: flex; flex-direction: column; gap: 12px; }
+dialog::backdrop { background: #000a; }
+.ligne { display: flex; gap: 8px; align-items: center; }
+.ligne input { flex: 1; }
+#mots { flex: 1; min-height: 0; margin: 0; overflow: auto; padding: 4px 12px; border-radius: 10px; background: #0d0e12; }
+#mots p { display: flex; gap: 10px; margin: 6px 0; }
+#mots small { flex: none; width: 48px; text-align: right; line-height: 32px; }
+#mots button { padding: 3px 4px; border: 0; border-radius: 6px; background: none; color: inherit; font-weight: 400; }
+#mots .trouve { background: #5c4a12; }
+#mots .choisi { background: #8ab4ff; color: #15171c; }
+#choix { margin: 0; max-height: 5em; overflow: auto; }
+.secondaire { background: #23262e; color: inherit; }
 ul { list-style: none; margin: 0; padding: 0; }
 li { padding: 12px 0; border-top: 1px solid #2c303a; }
 li a { overflow-wrap: anywhere; }
@@ -39,7 +52,7 @@ audio { display: block; width: 100%; height: 40px; margin-top: 8px; }
   </label>
   <label>Expression régulière
     <input name="regexp" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="ne jurez pas">
-    <small>Majuscules et accents ignorés. Laissez vide pour afficher le texte de la vidéo.</small>
+    <small>Majuscules et accents ignorés. Laissez vide pour choisir le passage dans le texte de la vidéo.</small>
   </label>
   <details>
     <summary>Plus d'options</summary>
@@ -56,7 +69,20 @@ audio { display: block; width: 100%; height: 40px; margin-top: 8px; }
   <button id="go">Extraire</button>
 </form>
 <p id="message" role="status"></p>
-<pre id="texte" hidden></pre>
+<button type="button" id="ouvrir" hidden>Chercher dans le texte de la vidéo</button>
+<dialog id="script" aria-label="Texte de la vidéo">
+  <form id="recherche" class="ligne">
+    <input id="mot" type="search" aria-label="Rechercher dans le texte" placeholder="Rechercher" autocapitalize="off" autocorrect="off">
+    <button class="secondaire">Suivant</button>
+    <small id="compte" role="status"></small>
+  </form>
+  <div id="mots"></div>
+  <p id="choix" role="status"></p>
+  <div class="ligne">
+    <button type="button" id="fermer" class="secondaire">Fermer</button>
+    <button type="button" id="choisir" disabled>Extraire ce passage</button>
+  </div>
+</dialog>
 <h2>Sons disponibles</h2>
 <p><a href="samples/boite-a-sons.zip" download>Tout télécharger (zip)</a> · <a href="samples/">Dossier samples</a></p>
 <ul id="sons"></ul>
@@ -113,19 +139,19 @@ function widenButtons({ name, source }) {
 $('form').addEventListener('submit', async (e) => {
   e.preventDefault();
   $('go').disabled = true;
-  $('texte').hidden = true;
+  $('ouvrir').hidden = true;
   say('Téléchargement et extraction… cela peut prendre une minute.');
   try {
     const res = await fetch('extraire', { method: 'POST', body: new URLSearchParams(new FormData(e.target)) });
     const out = await res.json();
+    if (out.introuvable) $('ouvrir').hidden = false;
     if (out.erreur) return say(out.erreur, true);
     if (out.fichiers) {
       say(`Ajouté : ${out.fichiers.join(', ')}`);
       await refresh();
     } else {
-      say('Texte de la vidéo, avec les secondes :');
-      $('texte').textContent = out.texte;
-      $('texte').hidden = false;
+      say('');
+      showScript(out.texte);
     }
   } catch (err) {
     say(`Erreur : ${err.message}`, true);
@@ -133,6 +159,120 @@ $('form').addEventListener('submit', async (e) => {
     $('go').disabled = false;
   }
 });
+// --- Texte de la vidéo : on y cherche, puis on touche le premier et le dernier mot ---
+
+let words = []; // { text, button }
+let first = -1;
+let last = -1;
+let hits = []; // [premier mot, dernier mot] de chaque résultat
+let hit = -1;
+
+// Comme extrait : sans casse ni accents.
+const plain = (t) => t.normalize('NFD').replace(/\p{M}/gu, '').replace(/œ/gi, 'oe').replace(/æ/gi, 'ae').replace(/’/g, "'").toLowerCase();
+
+// Renvoie les suites de mots qui contiennent le texte cherché, même à cheval sur deux lignes.
+function occurrences(query) {
+  const wanted = plain(query).trim().replace(/\s+/g, ' ');
+  if (!wanted) return [];
+  let text = '';
+  const owner = [];
+  words.forEach((w, i) => {
+    text += plain(w.text) + ' ';
+    while (owner.length < text.length) owner.push(i);
+  });
+  const found = [];
+  for (let at = text.indexOf(wanted); at >= 0; at = text.indexOf(wanted, at + wanted.length)) {
+    found.push([owner[at], owner[at + wanted.length - 1]]);
+  }
+  return found;
+}
+
+function showScript(text) {
+  words = [];
+  first = last = hit = -1;
+  hits = [];
+  $('mot').value = '';
+  $('compte').textContent = '';
+  $('mots').replaceChildren(...text.split('\n').filter((l) => l.trim()).map((l) => {
+    const [time, ...rest] = l.trim().split(/\s+/);
+    const line = document.createElement('p');
+    const at = document.createElement('small');
+    at.textContent = `${Math.floor(time / 60)}:${String(Math.floor(time % 60)).padStart(2, '0')}`;
+    const box = document.createElement('span');
+    for (const t of rest) {
+      const button = document.createElement('button');
+      const index = words.length;
+      button.type = 'button';
+      button.textContent = t;
+      button.addEventListener('click', () => pick(index));
+      words.push({ text: t, button });
+      box.append(button);
+    }
+    line.append(at, box);
+    return line;
+  }));
+  mark();
+  $('script').showModal();
+}
+
+function pick(index) {
+  if (first < 0 || first !== last) first = last = index; // nouveau choix
+  else [first, last] = [Math.min(first, index), Math.max(first, index)];
+  mark();
+}
+
+const chosen = () => words.slice(first, last + 1).map((w) => w.text).join(' ');
+
+function mark() {
+  words.forEach((w, i) => {
+    w.button.classList.toggle('choisi', first >= 0 && i >= first && i <= last);
+    w.button.classList.toggle('trouve', hit >= 0 && i >= hits[hit][0] && i <= hits[hit][1]);
+  });
+  $('choisir').disabled = first < 0;
+  if (first < 0) {
+    $('choix').textContent = words.length ? 'Touchez le premier mot, puis le dernier.' : 'Cette vidéo n’a pas de texte.';
+    return;
+  }
+  const count = occurrences(chosen()).length;
+  $('choix').textContent = `« ${chosen()} »` + (count > 1 ? ` — présent ${count} fois : prenez plus de mots pour n'en extraire qu'un.` : '');
+}
+
+function goTo(index) {
+  hit = index;
+  $('compte').textContent = hits.length ? `${hit + 1}/${hits.length}` : ($('mot').value.trim() ? 'Aucun' : '');
+  mark();
+  if (hit >= 0) words[hits[hit][0]].button.scrollIntoView({ block: 'center' });
+}
+$('mot').addEventListener('input', () => {
+  hits = occurrences($('mot').value);
+  goTo(hits.length ? 0 : -1);
+});
+$('recherche').addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (hits.length) goTo((hit + 1) % hits.length);
+});
+$('fermer').addEventListener('click', () => $('script').close());
+$('choisir').addEventListener('click', () => {
+  const { regexp, intervalle } = $('form').elements;
+  regexp.value = chosen().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  intervalle.value = '';
+  $('script').close();
+  $('form').requestSubmit();
+});
+$('ouvrir').addEventListener('click', async () => {
+  $('ouvrir').disabled = true;
+  try {
+    const res = await fetch('extraire', { method: 'POST', body: new URLSearchParams({ url: $('form').elements.url.value }) });
+    const out = await res.json();
+    if (out.erreur) throw new Error(out.erreur);
+    showScript(out.texte);
+  } catch (err) {
+    say(`Erreur : ${err.message}`, true);
+  } finally {
+    $('ouvrir').disabled = false;
+  }
+});
+
 refresh().catch((err) => say(`Liste indisponible : ${err.message}`, true));
 </script>
 </body>

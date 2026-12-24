@@ -51,7 +51,8 @@ Autres options : `-lang`, `-avant`, `-apres` (secondes ajoutées), `-yt-dlp`.
 Page où l'on donne l'URL d'une vidéo YouTube et une expression régulière. Les mp3 sont
 publiés dans `samples/`, avec `boite-a-sons.zip` refait à chaque ajout. L'application lit la
 liste dans `samples/index.json`. « +1 s avant » et « +1 s après » refont un son sous le même
-nom, avec une seconde de plus à chaque appui. `-origines` fixe les sites autorisés à lire les sons.
+nom, avec une seconde de plus à chaque appui. Si rien
+ne correspond, la page propose de chercher le passage dans le texte. `-origines` fixe les sites autorisés à lire les sons.
 
     go build -o . ./cmd/extrait ./cmd/serveur
     ./serveur -extrait ./extrait -samples samples -yt-dlp yt-dlp

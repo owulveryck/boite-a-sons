@@ -178,6 +178,8 @@ type result struct {
 	Text  string   `json:"texte,omitempty"`
 	Files []string `json:"fichiers,omitempty"`
 	Error string   `json:"erreur,omitempty"`
+	// Rien ne correspond : la page propose alors de chercher dans le texte.
+	NotFound bool `json:"introuvable,omitempty"`
 }
 
 func (s *server) extract(w http.ResponseWriter, r *http.Request) {
@@ -310,6 +312,9 @@ func (s *server) run(ctx context.Context, video string, args []string) (result, 
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	cmd.WaitDelay = 5 * time.Second
 	if err := cmd.Run(); err != nil {
+		if strings.Contains(stderr.String(), "aucun passage trouvé") {
+			return result{NotFound: true}, errors.New("aucun passage trouvé dans les sous-titres")
+		}
 		return result{}, fmt.Errorf("extraction impossible : %s", cmp.Or(lastLines(stderr.String(), 4), err.Error()))
 	}
 	files, err := filepath.Glob(filepath.Join(tmp, "*.mp3"))

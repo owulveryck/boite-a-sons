@@ -44,7 +44,7 @@ func TestServer(t *testing.T) {
 	dir := t.TempDir()
 	// Faux extrait : écrit un mp3 dans le dossier -o si une expression est donnée.
 	fake := filepath.Join(dir, "extrait")
-	script := "#!/bin/sh\n[ \"$6\" = rate ] && { echo 'aucun passage' >&2; exit 1; }\n[ -n \"$6\" ] && echo son >\"$4/$6.mp3\" && printf '   0.50 →    2.25  mots\\n          %s\\n' \"$4/$6.mp3\" && exit\necho texte\n"
+	script := "#!/bin/sh\n[ \"$6\" = rate ] && { echo 'aucun passage trouvé ; relancez' >&2; exit 1; }\n[ -n \"$6\" ] && echo son >\"$4/$6.mp3\" && printf '   0.50 →    2.25  mots\\n          %s\\n' \"$4/$6.mp3\" && exit\necho texte\n"
 	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestServer(t *testing.T) {
 	if w := do("POST", "/extraire", "https://repliques", form("")); !strings.Contains(w.Body.String(), `"texte":"texte\n"`) {
 		t.Errorf("texte : %s", w.Body)
 	}
-	if w := do("POST", "/extraire", "https://repliques", form("rate")); w.Code != 422 || !strings.Contains(w.Body.String(), "aucun passage") {
+	if w := do("POST", "/extraire", "https://repliques", form("rate")); w.Code != 422 || !strings.Contains(w.Body.String(), `"introuvable":true`) {
 		t.Errorf("échec : %d %s", w.Code, w.Body)
 	}
 	for _, e := range []string{"a", "b"} {
