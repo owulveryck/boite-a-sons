@@ -30,8 +30,8 @@ func TestArguments(t *testing.T) {
 		{video, "x", "", "-o", nil},
 		{"--exec=ls", "x", "", "", nil},
 		{"file:///etc/passwd", "", "", "", nil},
-		{"http://localhost:8123/", "", "", "", nil},
-		{"https://youtube.com.exemple.org/", "", "", "", nil},
+		{"https:///x", "", "", "", nil},
+		{"https://www.dailymotion.com/video/x", "a", "", "", []string{"https://www.dailymotion.com/video/x", "a"}},
 	} {
 		got, err := arguments(tc.url, tc.expr, tc.interval, tc.name)
 		if (err != nil) != (tc.want == nil) || !slices.Equal(got, tc.want) {

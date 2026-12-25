@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -69,7 +70,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	words, err := parseSubs(data)
+	parse := parseCues
+	if filepath.Ext(subs) == ".json3" {
+		parse = parseSubs
+	}
+	words, err := parse(data)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -123,50 +128,48 @@ func save(audio, out, title string, c clip, dry bool) {
 
 // download renvoie les chemins de l'audio et des sous-titres, gardés en cache.
 // Sans langue, seul l'audio est téléchargé.
-func download(ytdlp, url, lang string) (audio, subs string, err error) {
+func download(ytdlp, video, lang string) (audio, subs string, err error) {
 	cache, err := os.UserCacheDir()
 	if err != nil {
 		return "", "", err
 	}
-	dir := filepath.Join(cache, "boite-a-sons", fmt.Sprintf("%x", sha256.Sum256([]byte(url)))[:16])
+	dir := filepath.Join(cache, "boite-a-sons", fmt.Sprintf("%x", sha256.Sum256([]byte(video)))[:16])
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", "", err
 	}
 	run := func(args ...string) error {
-		args = append(args, "--no-playlist", "-o", filepath.Join(dir, "audio.%(ext)s"), "--", url)
+		args = append(args, "--no-progress", "--no-playlist", "--playlist-items", "1", "-o", filepath.Join(dir, "audio.%(ext)s"), "--", video)
 		cmd := exec.Command(ytdlp, args...)
 		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 		return cmd.Run()
 	}
 
-	// La piste « -orig » est la transcription automatique, horodatée mot par mot ;
-	// à défaut, on prend les sous-titres de la langue demandée.
-	langs := []string{lang + "-orig", lang}
-	if lang == "" {
-		langs = nil
-	}
 	// Ne rien redemander au réseau si l'une des pistes est déjà en cache.
-	for _, l := range langs {
-		if path := filepath.Join(dir, "audio."+l+".json3"); nonEmpty(path) {
-			subs, langs = path, nil
-			break
+	if lang != "" {
+		subs = findSubs(dir, lang)
+		// La piste « -orig » de YouTube est la transcription automatique, horodatée mot par
+		// mot ; à défaut, on prend les sous-titres de la langue demandée. Les autres sites
+		// nomment la langue de diverses façons (fr, fr-FR, fra...).
+		passes := []string{lang + "-orig", lang}
+		if !isYouTube(video) {
+			passes = []string{lang + ".*"}
+			if lang == "fr" {
+				passes[0] += ",fra,fre"
+			}
 		}
-	}
-	for _, l := range langs {
-		path := filepath.Join(dir, "audio."+l+".json3")
-		if !nonEmpty(path) {
-			err = run("--skip-download", "--ignore-no-formats-error", "--write-subs", "--write-auto-subs", "--sub-langs", l, "--sub-format", "json3")
+		for _, l := range passes {
+			if subs != "" {
+				break
+			}
+			err = run("--skip-download", "--ignore-no-formats-error", "--write-subs", "--write-auto-subs", "--sub-langs", l, "--sub-format", "json3/vtt/srt/best")
 			if errors.Is(err, exec.ErrNotFound) {
 				return "", "", err
 			}
+			subs = findSubs(dir, lang)
 		}
-		if nonEmpty(path) {
-			subs = path
-			break
+		if subs == "" {
+			return "", "", fmt.Errorf("pas de sous-titres « %s » récupérés : la vidéo n'en a pas (découpez avec -t), ou yt-dlp est trop ancien (pipx install \"yt-dlp[default]\", puis -yt-dlp ~/.local/bin/yt-dlp)", lang)
 		}
-	}
-	if subs == "" && lang != "" {
-		return "", "", fmt.Errorf("pas de sous-titres « %s » récupérés : la vidéo n'en a pas, ou yt-dlp est trop ancien (pipx install \"yt-dlp[default]\", puis -yt-dlp ~/.local/bin/yt-dlp)", lang)
 	}
 
 	if audio = findAudio(dir); audio == "" {
@@ -180,6 +183,44 @@ func download(ytdlp, url, lang string) (audio, subs string, err error) {
 	return audio, subs, nil
 }
 
+func isYouTube(address string) bool {
+	u, err := url.Parse(address)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	return host == "youtu.be" || host == "youtube.com" || strings.HasSuffix(host, ".youtube.com")
+}
+
+// findSubs choisit la meilleure piste en cache : la transcription d'origine, puis la
+// langue exacte, puis ses variantes. Les sous-titres « forced » sont très partiels.
+func findSubs(dir, lang string) string {
+	files, _ := filepath.Glob(filepath.Join(dir, "audio.*.*"))
+	best, bestRank := "", 4
+	for _, f := range files {
+		ext := filepath.Ext(f)
+		if ext != ".json3" && ext != ".vtt" && ext != ".srt" || !nonEmpty(f) {
+			continue
+		}
+		track := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(f), "audio."), ext)
+		rank := 2
+		switch {
+		case track == lang+"-orig":
+			rank = 0
+		case track == lang:
+			rank = 1
+		case strings.Contains(track, "forced"):
+			rank = 3
+		case !strings.HasPrefix(track, lang) && !(lang == "fr" && track == "fre"):
+			continue // autre langue
+		}
+		if rank < bestRank {
+			best, bestRank = f, rank
+		}
+	}
+	return best
+}
+
 func nonEmpty(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.Size() > 0
@@ -189,7 +230,7 @@ func findAudio(dir string) string {
 	files, _ := filepath.Glob(filepath.Join(dir, "audio.*"))
 	for _, f := range files {
 		switch filepath.Ext(f) {
-		case ".json3", ".part", ".ytdl":
+		case ".json3", ".vtt", ".srt", ".ttml", ".ass", ".part", ".ytdl":
 		default:
 			return f
 		}

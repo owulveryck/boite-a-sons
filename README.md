@@ -50,7 +50,7 @@ Autres options : `-lang`, `-avant`, `-apres` (secondes ajoutées), `-yt-dlp`.
 
 ## Extraire depuis une page web : `serveur`
 
-Page où l'on donne l'URL d'une vidéo YouTube et une expression régulière. Les mp3 sont
+Page où l'on donne l'URL d'une vidéo (tout site géré par yt-dlp) et une expression régulière. Les mp3 sont
 publiés dans `samples/`, avec `boite-a-sons.zip` refait à chaque ajout. L'application lit la
 liste dans `samples/index.json`. « +1 s avant » et « +1 s après » refont un son sous le même
 nom, avec une seconde de plus à chaque appui. Si rien

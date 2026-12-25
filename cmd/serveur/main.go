@@ -258,13 +258,8 @@ var (
 // arguments vérifie la demande et la traduit en arguments d'extrait.
 func arguments(video, expr, interval, name string) ([]string, error) {
 	u, err := url.Parse(strings.TrimSpace(video))
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") {
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 		return nil, errors.New("URL invalide")
-	}
-	switch strings.TrimPrefix(strings.ToLower(u.Host), "www.") {
-	case "youtube.com", "m.youtube.com", "youtu.be":
-	default:
-		return nil, errors.New("seules les vidéos YouTube sont acceptées")
 	}
 	expr, interval, name = strings.TrimSpace(expr), strings.ReplaceAll(interval, " ", ""), strings.TrimSpace(name)
 	var args []string
@@ -314,6 +309,10 @@ func (s *server) run(ctx context.Context, video string, args []string) (result, 
 	if err := cmd.Run(); err != nil {
 		if strings.Contains(stderr.String(), "aucun passage trouvé") {
 			return result{NotFound: true}, errors.New("aucun passage trouvé dans les sous-titres")
+		}
+		// Une ligne ERROR de yt-dlp explique mieux l'échec : on la montre plutôt.
+		if strings.Contains(stderr.String(), "pas de sous-titres") && !strings.Contains(stderr.String(), "ERROR:") {
+			return result{}, errors.New("cette vidéo n'a pas de sous-titres français : donnez un intervalle et un nom")
 		}
 		return result{}, fmt.Errorf("extraction impossible : %s", cmp.Or(lastLines(stderr.String(), 4), err.Error()))
 	}

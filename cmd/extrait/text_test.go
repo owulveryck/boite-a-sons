@@ -2,6 +2,9 @@ package main
 
 import (
 	"math"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -82,5 +85,49 @@ func TestParseSpan(t *testing.T) {
 		if got, err := parseSpan(s); err == nil {
 			t.Errorf("parseSpan(%q) = %v, want erreur", s, got)
 		}
+	}
+}
+
+func TestParseCues(t *testing.T) {
+	vtt := "\ufeffWEBVTT\n\nNOTE rien\n\n1\n00:01.000 --> 00:03.000 align:middle\n<c.jaune>Ne jurez</c> pas,\nMarie&nbsp;Thérèse\n\n00:01.000 --> 00:03.000\nNe jurez pas,\nMarie&nbsp;Thérèse\n\n00:04.000 --> 00:05.000\n[Musique]\n"
+	srt := "1\r\n01:00:01,000 --> 01:00:03,500\r\n{\\an8}<i>Bonjour</i>\r\n\r\n2\r\n01:00:04,000 --> 01:00:05,000\r\n2 fois\r\n"
+	for _, tc := range []struct {
+		data, text string
+		start      float64
+	}{{vtt, "Ne jurez pas, Marie Thérèse", 1}, {srt, "Bonjour 2 fois", 3601}} {
+		words, err := parseCues([]byte(tc.data))
+		if err != nil || len(words) == 0 {
+			t.Fatalf("parseCues = %v, %v", words, err)
+		}
+		var got []string
+		for _, w := range words {
+			got = append(got, w.text)
+		}
+		if strings.Join(got, " ") != tc.text || words[0].start != tc.start {
+			t.Errorf("%q à %g, attendu %q à %g", got, words[0].start, tc.text, tc.start)
+		}
+	}
+	if _, err := parseCues([]byte("<html>")); err == nil {
+		t.Error("texte sans horaire accepté")
+	}
+}
+
+func TestFindSubs(t *testing.T) {
+	dir := t.TempDir()
+	for _, step := range []struct{ add, want string }{
+		{"audio.webm", ""}, {"audio.en.vtt", ""}, {"audio.fr-forced.vtt", "audio.fr-forced.vtt"},
+		{"audio.fr-FR.srt", "audio.fr-FR.srt"}, {"audio.fr.vtt", "audio.fr.vtt"}, {"audio.fr-orig.json3", "audio.fr-orig.json3"},
+	} {
+		os.WriteFile(filepath.Join(dir, step.add), []byte("x"), 0o644)
+		got := findSubs(dir, "fr")
+		if got != "" {
+			got = filepath.Base(got)
+		}
+		if got != step.want {
+			t.Errorf("après %s : %q, attendu %q", step.add, got, step.want)
+		}
+	}
+	if got := filepath.Base(findAudio(dir)); got != "audio.webm" {
+		t.Errorf("audio = %q", got)
 	}
 }

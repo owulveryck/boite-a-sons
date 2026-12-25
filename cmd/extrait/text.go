@@ -2,7 +2,9 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"html"
 	"math"
 	"regexp"
 	"strconv"
@@ -27,7 +29,7 @@ type clip struct {
 const maxWord = 1.5
 
 // parseSubs lit le format json3 de YouTube. La transcription automatique a un segment
-// par mot ; dans un segment de plusieurs mots, le temps est réparti selon leur longueur.
+// par mot.
 func parseSubs(data []byte) ([]word, error) {
 	var doc struct {
 		Events []struct {
@@ -53,15 +55,74 @@ func parseSubs(data []byte) ([]word, error) {
 			if i+1 < len(e.Segs) && e.Segs[i+1].Offset > s.Offset {
 				end = e.Start + e.Segs[i+1].Offset
 			}
-			fields := strings.Fields(text)
-			perByte := max(0, end-start) / float64(max(1, len(strings.Join(fields, ""))))
-			for _, f := range fields {
-				next := start + perByte*float64(len(f))
-				words = append(words, word{span{start / 1000, next / 1000}, f})
-				start = next
-			}
+			words = spread(words, text, start/1000, end/1000)
 		}
 	}
+	return trim(words), nil
+}
+
+var (
+	cueTime = regexp.MustCompile(`^(?:(\d+):)?(\d+):(\d+)[.,](\d+)\s+-->\s+(?:(\d+):)?(\d+):(\d+)[.,](\d+)`)
+	cueTag  = regexp.MustCompile(`<[^>]*>|\{\\[^}]*\}`)
+)
+
+// parseCues lit les formats VTT et SRT des autres sites, horodatés à la ligne.
+func parseCues(data []byte) ([]word, error) {
+	var words []word
+	var start, end float64
+	var lines []string
+	inCue, found, previous := false, false, ""
+	flush := func() {
+		text := strings.TrimSpace(html.UnescapeString(cueTag.ReplaceAllString(strings.Join(lines, " "), "")))
+		// Une ligne à cheval sur deux morceaux de la vidéo est parfois répétée.
+		key := fmt.Sprint(start, text)
+		if inCue && key != previous && !(strings.HasPrefix(text, "[") && strings.HasSuffix(text, "]")) {
+			words = spread(words, text, start, end)
+			previous = key
+		}
+		inCue, lines = false, nil
+	}
+	for line := range strings.Lines(string(data)) {
+		line = strings.TrimSpace(line)
+		if m := cueTime.FindStringSubmatch(line); m != nil {
+			flush()
+			start, end = seconds(m[1:5]), seconds(m[5:9])
+			inCue, found = true, true
+		} else if line == "" {
+			flush()
+		} else if inCue {
+			lines = append(lines, line)
+		}
+	}
+	flush()
+	if !found {
+		return nil, errors.New("sous-titres illisibles : aucun horaire trouvé")
+	}
+	return trim(words), nil
+}
+
+// seconds convertit heures (facultatives), minutes, secondes et décimales.
+func seconds(parts []string) float64 {
+	h, _ := strconv.ParseFloat(parts[0], 64)
+	m, _ := strconv.ParseFloat(parts[1], 64)
+	s, _ := strconv.ParseFloat(parts[2]+"."+parts[3], 64)
+	return h*3600 + m*60 + s
+}
+
+// spread répartit la durée du texte entre ses mots, selon leur longueur.
+func spread(words []word, text string, start, end float64) []word {
+	fields := strings.Fields(text)
+	perByte := max(0, end-start) / float64(max(1, len(strings.Join(fields, ""))))
+	for _, f := range fields {
+		next := start + perByte*float64(len(f))
+		words = append(words, word{span{start, next}, f})
+		start = next
+	}
+	return words
+}
+
+// trim borne la fin de chaque mot.
+func trim(words []word) []word {
 	for i := range words {
 		w := &words[i]
 		// Les lignes de la transcription automatique se chevauchent.
@@ -70,7 +131,7 @@ func parseSubs(data []byte) ([]word, error) {
 		}
 		w.end = min(w.end, w.start+maxWord)
 	}
-	return words, nil
+	return words
 }
 
 var accents = strings.NewReplacer(
